@@ -14,7 +14,8 @@ TODO: Publish.
 DONE: Error: Edit function does not work/looks like I get 2 exercise logs when I click edit.  I should only get the one I clicked on.
 DONE: Error: Default to yesterday does not work on daily goals
 DONE: Messed up the button colors
-TODO: Messed up the chart menu
+DONE: Messed up the chart menu
 TODO: Estimate monthly exercise total in chart
 TODO: End of the Month publishing
     TODO: Nov
+# TODO: Add delete on daily
