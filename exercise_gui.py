@@ -188,11 +188,11 @@ class CalendarPopup(tk.Toplevel):
     def build_ui(self):
         hdr = ttk.Frame(self, padding=6)
         hdr.grid(row=0, column=0)
-        prev = ttk.Button(hdr, text='<', width=3, command=self.prev_month)
+        prev = tk.Button(hdr, text='<', width=3, command=self.prev_month, bg='#87CEEB', fg='black', font=('TkDefaultFont', 10))
         prev.grid(row=0, column=0)
         self.title_lbl = ttk.Label(hdr, text='')
         self.title_lbl.grid(row=0, column=1, padx=8)
-        nxt = ttk.Button(hdr, text='>', width=3, command=self.next_month)
+        nxt = tk.Button(hdr, text='>', width=3, command=self.next_month, bg='#87CEEB', fg='black', font=('TkDefaultFont', 10))
         nxt.grid(row=0, column=2)
 
         self.cal_frame = ttk.Frame(self, padding=6)
@@ -214,8 +214,8 @@ class CalendarPopup(tk.Toplevel):
                     lbl = ttk.Label(self.cal_frame, text='')
                     lbl.grid(row=r, column=c, padx=2, pady=2)
                 else:
-                    btn = ttk.Button(self.cal_frame, text=str(day), width=3,
-                                     command=lambda d=day: self.select_day(d))
+                    btn = tk.Button(self.cal_frame, text=str(day), width=3,
+                                     command=lambda d=day: self.select_day(d), bg='#87CEEB', fg='black', font=('TkDefaultFont', 10))
                     btn.grid(row=r, column=c, padx=2, pady=2)
 
     def prev_month(self):
@@ -287,7 +287,7 @@ class ExerciseApp(tk.Tk):
         frm = self.exercise_frame
 
         ttk.Label(frm, text='Date (YYYY-MM-DD):').grid(row=0, column=0, sticky='W')
-        self.date_var = tk.StringVar(value=datetime.today().strftime('%Y-%m-%d'))
+        self.date_var = tk.StringVar(value=(datetime.today() - timedelta(days=1)).strftime('%Y-%m-%d'))
         self.date_entry = ttk.Entry(frm, textvariable=self.date_var, width=20)
         self.date_entry.grid(row=0, column=1, sticky='W')
         self.date_entry.bind('<Button-1>', self.open_calendar)
@@ -339,8 +339,8 @@ class ExerciseApp(tk.Tk):
         self.ahr_entry = ttk.Entry(self.hr_frame, textvariable=self.ahr_var, width=10)
         self.ahr_entry.grid(row=2, column=1, sticky='W', padx=(6, 0), pady=(6, 0))
 
-        btn_frame = ttk.Frame(frm)
-        btn_frame.grid(row=5, column=0, columnspan=2, pady=(10, 0))
+        btn_frame = ttk.Frame(frm, relief='raised', borderwidth=2)
+        btn_frame.grid(row=5, column=0, columnspan=2, pady=(15, 10), sticky='EW', padx=5)
 
         save_btn = tk.Button(btn_frame, text='Save', command=self.save_entry, bg='#75CBE6', fg='black', activebackground='#A5DCF0', activeforeground='black', relief='raised', bd=2, padx=8, pady=4)
         save_btn.grid(row=0, column=0, padx=4)
@@ -507,8 +507,9 @@ class ExerciseApp(tk.Tk):
                 overall_goal = r.get('overall_goal', '')
                 steps_goal = r.get('steps_goal', '')
                 rows.append((date, exercise_goal, overall_goal, steps_goal))
-        
-        for row in reversed(rows):
+         
+        rows.sort(key=lambda x: x[0], reverse=True)
+        for row in rows:
             self.goals_tree.insert('', 'end', values=row)
 
     def clear_goals_form(self):
@@ -607,6 +608,56 @@ class ExerciseApp(tk.Tk):
                     continue
         
         return data
+
+    def load_goals_data(self):
+        data = {}
+        
+        if not os.path.exists(GOALS_CSV_FILE):
+            return data
+        
+        with open(GOALS_CSV_FILE, 'r', newline='', encoding='utf-8') as f:
+            reader = csv.DictReader(f)
+            for row in reader:
+                date_str = row.get('date', '').strip()
+                exercise_goal = row.get('exercise_goal', '').strip()
+                overall_goal = row.get('overall_goal', '').strip()
+                steps_goal = row.get('steps_goal', '').strip()
+                
+                if not date_str:
+                    continue
+                
+                try:
+                    date = datetime.strptime(date_str, '%Y-%m-%d')
+                    yeses = sum([1 for goal in [exercise_goal, overall_goal, steps_goal] if goal == 'Yes'])
+                    data[date] = yeses
+                except ValueError:
+                    continue
+        
+        return data
+
+    def get_weekly_data(self, daily_data):
+        weekly = defaultdict(list)
+        
+        for date, yeses in daily_data.items():
+            monday = date - timedelta(days=date.weekday())
+            sunday = monday + timedelta(days=6)
+            week_key = (monday, sunday)
+            weekly[week_key].append(yeses)
+        
+        result = {}
+        for (monday, sunday), values in sorted(weekly.items()):
+            avg = sum(values) / len(values) if values else 0
+            result[monday] = {'avg': avg, 'end_date': sunday, 'count': len(values)}
+        
+        return result
+
+    def show_exercise_chart(self):
+        self.chart_type = 'exercise'
+        self.render_chart()
+
+    def show_goals_chart(self):
+        self.chart_type = 'goals'
+        self.render_chart()
 
     def render_chart(self):
         for widget in self.canvas_frame.winfo_children():
@@ -711,6 +762,43 @@ class ExerciseApp(tk.Tk):
 
         fig.tight_layout()
 
+        canvas = FigureCanvasTkAgg(fig, master=self.canvas_frame)
+        canvas.draw()
+        canvas.get_tk_widget().pack(fill='both', expand=True)
+
+    def render_goals_chart(self):
+        data = self.load_goals_data()
+        
+        if not data:
+            label = ttk.Label(self.canvas_frame, text='No daily goals data found. Add goals to see the chart.')
+            label.pack(padx=20, pady=20)
+            return
+        
+        weekly_data = self.get_weekly_data(data)
+        
+        sorted_weeks = sorted(weekly_data.keys())
+        week_labels = [d.strftime('%m/%d') + ' - ' + weekly_data[d]['end_date'].strftime('%m/%d') for d in sorted_weeks]
+        averages = [weekly_data[d]['avg'] for d in sorted_weeks]
+        
+        fig = Figure(figsize=(12, 6), dpi=100)
+        ax = fig.add_subplot(111)
+        
+        ax.plot(range(len(sorted_weeks)), averages, marker='o', linewidth=2, markersize=8, color='#1f77b4', markerfacecolor='#ff7f0e')
+        ax.fill_between(range(len(sorted_weeks)), averages, alpha=0.3, color='#1f77b4')
+        
+        ax.set_xlabel('Week (Monday - Sunday)', fontsize=12, fontweight='bold')
+        ax.set_ylabel('Average "Yes" Goals per Day', fontsize=12, fontweight='bold')
+        ax.set_title('Weekly Average Goals Completion', fontsize=14, fontweight='bold')
+        ax.set_xticks(range(0, len(sorted_weeks), max(1, len(sorted_weeks)//10)))
+        ax.set_xticklabels([week_labels[i] for i in range(0, len(sorted_weeks), max(1, len(sorted_weeks)//10))], rotation=45, ha='right')
+        ax.set_ylim(0, 3.5)
+        ax.grid(True, alpha=0.3)
+        
+        for i, (week, avg) in enumerate(zip(sorted_weeks, averages)):
+            ax.text(i, avg + 0.15, f'{avg:.1f}', ha='center', va='bottom', fontweight='bold', fontsize=9)
+        
+        fig.tight_layout()
+        
         canvas = FigureCanvasTkAgg(fig, master=self.canvas_frame)
         canvas.draw()
         canvas.get_tk_widget().pack(fill='both', expand=True)
@@ -846,7 +934,6 @@ class ExerciseApp(tk.Tk):
 
         ensure_csv_with_subtype()
         rows = []
-        found = False
         if os.path.exists(CSV_FILE):
             with open(CSV_FILE, 'r', newline='', encoding='utf-8') as f:
                 reader = csv.DictReader(f)
@@ -907,8 +994,9 @@ class ExerciseApp(tk.Tk):
                 xhr = r.get('xhr', '')
                 ahr = r.get('ahr', '')
                 rows.append((date, typ, subtype, duration, mhr, xhr, ahr))
-        
-        for row in reversed(rows):
+         
+        rows.sort(key=lambda x: x[0], reverse=True)
+        for row in rows:
             self.tree.insert('', 'end', values=row)
 
     def delete_selected(self):
