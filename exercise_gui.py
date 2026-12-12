@@ -1,5 +1,5 @@
 import tkinter as tk
-from tkinter import messagebox, simpledialog
+from tkinter import messagebox, simpledialog, filedialog
 from tkinter import ttk
 import csv
 import os
@@ -24,10 +24,44 @@ def _get_base_dir():
     return os.path.dirname(__file__)
 
 BASE_DIR = _get_base_dir()
-CSV_FILE = os.path.join(BASE_DIR, 'exercises.csv')
-SUBTYPES_FILE = os.path.join(BASE_DIR, 'subtypes.json')
-GOALS_CSV_FILE = os.path.join(BASE_DIR, 'daily_goals.csv')
+DATA_DIR = os.path.join(BASE_DIR, 'data')
+DATA_DIR_SETTINGS_FILE = os.path.join(BASE_DIR, 'data_dir_settings.json')
+CSV_FILE = os.path.join(DATA_DIR, 'exercises.csv')
+SUBTYPES_FILE = os.path.join(DATA_DIR, 'subtypes.json')
+GOALS_CSV_FILE = os.path.join(DATA_DIR, 'daily_goals.csv')
 TYPES = ["Cardio", "Weights", "Stretch", "Yard", "Sports", "Walk", "Other"]
+
+
+def get_data_dir():
+    if os.path.exists(DATA_DIR_SETTINGS_FILE):
+        try:
+            with open(DATA_DIR_SETTINGS_FILE, 'r', encoding='utf-8') as f:
+                saved_dir = json.load(f)
+            if isinstance(saved_dir, str) and saved_dir.strip():
+                return saved_dir.strip()
+        except Exception:
+            pass
+    return BASE_DIR
+
+
+def set_data_dir(path):
+    directory = os.path.abspath(path)
+    os.makedirs(directory, exist_ok=True)
+    with open(DATA_DIR_SETTINGS_FILE, 'w', encoding='utf-8') as f:
+        json.dump(directory, f)
+    return directory
+
+
+def refresh_data_paths():
+    global DATA_DIR, CSV_FILE, SUBTYPES_FILE, GOALS_CSV_FILE, SUBTYPES
+    DATA_DIR = get_data_dir()
+    CSV_FILE = os.path.join(DATA_DIR, 'exercises.csv')
+    SUBTYPES_FILE = os.path.join(DATA_DIR, 'subtypes.json')
+    GOALS_CSV_FILE = os.path.join(DATA_DIR, 'daily_goals.csv')
+    os.makedirs(DATA_DIR, exist_ok=True)
+    SUBTYPES = load_subtypes()
+
+
 DEFAULT_SUBTYPES = {
     'Cardio': ['Running', 'Cycling', 'Swimming', 'Rowing', 'HIIT'],
     'Weights': ['Upper Body', 'Lower Body', 'Full Body', 'Strength', 'Hypertrophy'],
@@ -53,6 +87,7 @@ def load_subtypes():
             pass
     # create defaults
     try:
+        os.makedirs(DATA_DIR, exist_ok=True)
         with open(SUBTYPES_FILE, 'w', encoding='utf-8') as f:
             json.dump(DEFAULT_SUBTYPES, f, indent=2)
     except Exception:
@@ -68,10 +103,12 @@ def save_subtypes(subtypes):
         messagebox.showwarning('Warning', 'Failed to save subtype definitions to file')
 
 
+refresh_data_paths()
 SUBTYPES = load_subtypes()
 
 
 def ensure_csv():
+    os.makedirs(DATA_DIR, exist_ok=True)
     if not os.path.exists(CSV_FILE):
         with open(CSV_FILE, 'w', newline='', encoding='utf-8') as f:
             writer = csv.writer(f)
@@ -118,6 +155,7 @@ def ensure_csv_with_subtype():
 
 
 def ensure_goals_csv():
+    os.makedirs(DATA_DIR, exist_ok=True)
     if not os.path.exists(GOALS_CSV_FILE):
         with open(GOALS_CSV_FILE, 'w', newline='', encoding='utf-8') as f:
             writer = csv.writer(f)
@@ -215,20 +253,17 @@ class ExerciseApp(tk.Tk):
         self.resizable(False, False)
         ensure_csv_with_subtype()
         ensure_goals_csv()
-        self.chart_type = 'exercise'  # Track which chart to display: 'exercise' or 'goals'
-        
-        # Configure notebook tab style
-        style = ttk.Style()
-        style.configure('TNotebook.Tab', padding=[20, 10])
-        style.map('TNotebook.Tab',
-                  background=[('selected', '#87CEEB'), ('', '#f0f0f0')],
-                  foreground=[('selected', 'black'), ('', 'black')])
-        
+        self._editing_exercise_original = None
+        self._editing_goals_original = None
         self.create_widgets()
         self.load_entries()
         self.load_goals_entry()
 
     def create_widgets(self):
+        # Match the compact tab sizing of the published layout.
+        style = ttk.Style()
+        style.configure('TNotebook.Tab', padding=(12, 6), font=('TkDefaultFont', 10))
+
         # Create notebook (tabbed interface)
         self.notebook = ttk.Notebook(self)
         self.notebook.grid(row=0, column=0, sticky='NSEW', padx=5, pady=5)
@@ -271,9 +306,13 @@ class ExerciseApp(tk.Tk):
         self.subtype_combo = ttk.Combobox(subtype_frame, textvariable=self.subtype_var, values=SUBTYPES[TYPES[0]], state='readonly', width=20)
         self.subtype_combo.grid(row=0, column=0, sticky='W')
         self.subtype_combo.set(SUBTYPES[TYPES[0]][0])
-        add_btn = tk.Button(subtype_frame, text='+', width=3, command=self.add_subtype, bg='#87CEEB', fg='black', font=('TkDefaultFont', 10))
+        add_btn = tk.Button(subtype_frame, text='+', width=3, command=self.add_subtype,
+                            bg='#75CBE6', fg='black', activebackground='#A5DCF0', activeforeground='black',
+                            relief='raised', bd=2)
         add_btn.grid(row=0, column=1, padx=(6,2))
-        del_btn = tk.Button(subtype_frame, text='-', width=3, command=self.delete_subtype, bg='#87CEEB', fg='black', font=('TkDefaultFont', 10))
+        del_btn = tk.Button(subtype_frame, text='-', width=3, command=self.delete_subtype,
+                            bg='#75CBE6', fg='black', activebackground='#A5DCF0', activeforeground='black',
+                            relief='raised', bd=2)
         del_btn.grid(row=0, column=2, padx=(2,0))
 
         ttk.Label(frm, text='Duration (minutes):').grid(row=3, column=0, sticky='W', pady=(6,0))
@@ -303,22 +342,16 @@ class ExerciseApp(tk.Tk):
         btn_frame = ttk.Frame(frm, relief='raised', borderwidth=2)
         btn_frame.grid(row=5, column=0, columnspan=2, pady=(15, 10), sticky='EW', padx=5)
 
-        save_btn = tk.Button(btn_frame, text='Save', command=self.save_entry, bg='#87CEEB', fg='black', font=('TkDefaultFont', 10), padx=12)
-        save_btn.grid(row=0, column=0, padx=8, pady=8)
-        clear_btn = tk.Button(btn_frame, text='Clear', command=self.clear_form, bg='#87CEEB', fg='black', font=('TkDefaultFont', 10), padx=12)
-        clear_btn.grid(row=0, column=1, padx=8, pady=8)
-        
-        ttk.Separator(btn_frame, orient='vertical').grid(row=0, column=2, padx=5, sticky='NS')
-        
-        edit_btn = tk.Button(btn_frame, text='Edit', command=self.edit_selected_exercise, bg='#87CEEB', fg='black', font=('TkDefaultFont', 10), padx=12)
-        edit_btn.grid(row=0, column=3, padx=8, pady=8)
-        del_btn = tk.Button(btn_frame, text='Delete Selected', command=self.delete_selected, bg='#87CEEB', fg='black', font=('TkDefaultFont', 10), padx=12)
-        del_btn.grid(row=0, column=4, padx=8, pady=8)
-        
-        ttk.Separator(btn_frame, orient='vertical').grid(row=0, column=5, padx=5, sticky='NS')
-        
-        exit_btn = tk.Button(btn_frame, text='Exit', command=self.exit_app, bg='#87CEEB', fg='black', font=('TkDefaultFont', 10), padx=12)
-        exit_btn.grid(row=0, column=6, padx=8, pady=8)
+        save_btn = tk.Button(btn_frame, text='Save', command=self.save_entry, bg='#75CBE6', fg='black', activebackground='#A5DCF0', activeforeground='black', relief='raised', bd=2, padx=8, pady=4)
+        save_btn.grid(row=0, column=0, padx=4)
+        clear_btn = tk.Button(btn_frame, text='Clear', command=self.clear_form, bg='#75CBE6', fg='black', activebackground='#A5DCF0', activeforeground='black', relief='raised', bd=2, padx=8, pady=4)
+        clear_btn.grid(row=0, column=1, padx=4)
+        edit_btn = tk.Button(btn_frame, text='Edit', command=self.edit_selected_exercise, bg='#75CBE6', fg='black', activebackground='#A5DCF0', activeforeground='black', relief='raised', bd=2, padx=8, pady=4)
+        edit_btn.grid(row=0, column=2, padx=4)
+        del_btn = tk.Button(btn_frame, text='Delete Selected', command=self.delete_selected, bg='#75CBE6', fg='black', activebackground='#A5DCF0', activeforeground='black', relief='raised', bd=2, padx=8, pady=4)
+        del_btn.grid(row=0, column=3, padx=4)
+        exit_btn = tk.Button(btn_frame, text='Exit', command=self.exit_app, bg='#75CBE6', fg='black', activebackground='#A5DCF0', activeforeground='black', relief='raised', bd=2, padx=8, pady=4)
+        exit_btn.grid(row=0, column=4, padx=4)
 
         # Treeview to show saved entries
         cols = ('date', 'type', 'subtype', 'duration', 'mhr', 'xhr', 'ahr')
@@ -335,7 +368,7 @@ class ExerciseApp(tk.Tk):
         frm = self.goals_frame
 
         ttk.Label(frm, text='Date (YYYY-MM-DD):', font=('TkDefaultFont', 11)).grid(row=0, column=0, sticky='W', pady=10)
-        self.goals_date_var = tk.StringVar(value=datetime.today().strftime('%Y-%m-%d'))
+        self.goals_date_var = tk.StringVar(value=(datetime.today() - timedelta(days=1)).strftime('%Y-%m-%d'))
         self.goals_date_entry = ttk.Entry(frm, textvariable=self.goals_date_var, width=20)
         self.goals_date_entry.grid(row=0, column=1, sticky='W', pady=10)
         self.goals_date_entry.bind('<Button-1>', self.open_goals_calendar)
@@ -365,23 +398,17 @@ class ExerciseApp(tk.Tk):
         ttk.Radiobutton(steps_frame, text='No', variable=self.steps_goal_var, value='No').pack(side='left', padx=10)
 
         # Button frame
-        btn_frame = ttk.Frame(frm, relief='raised', borderwidth=2)
-        btn_frame.grid(row=4, column=0, columnspan=2, pady=(20, 10), sticky='EW', padx=5)
+        btn_frame = ttk.Frame(frm)
+        btn_frame.grid(row=4, column=0, columnspan=2, pady=(20, 0))
 
-        save_btn = tk.Button(btn_frame, text='Save', command=self.save_goals_entry, bg='#87CEEB', fg='black', font=('TkDefaultFont', 10), padx=12)
-        save_btn.grid(row=0, column=0, padx=8, pady=8)
-        clear_btn = tk.Button(btn_frame, text='Clear', command=self.clear_goals_form, bg='#87CEEB', fg='black', font=('TkDefaultFont', 10), padx=12)
-        clear_btn.grid(row=0, column=1, padx=8, pady=8)
-        
-        ttk.Separator(btn_frame, orient='vertical').grid(row=0, column=2, padx=5, sticky='NS')
-        
-        edit_btn = tk.Button(btn_frame, text='Edit', command=self.edit_selected_goals, bg='#87CEEB', fg='black', font=('TkDefaultFont', 10), padx=12)
-        edit_btn.grid(row=0, column=3, padx=8, pady=8)
-        
-        ttk.Separator(btn_frame, orient='vertical').grid(row=0, column=4, padx=5, sticky='NS')
-        
-        exit_btn = tk.Button(btn_frame, text='Exit', command=self.exit_app, bg='#87CEEB', fg='black', font=('TkDefaultFont', 10), padx=12)
-        exit_btn.grid(row=0, column=5, padx=8, pady=8)
+        save_btn = tk.Button(btn_frame, text='Save', command=self.save_goals_entry, bg='#75CBE6', fg='black', activebackground='#A5DCF0', activeforeground='black', relief='raised', bd=2, padx=8, pady=4)
+        save_btn.grid(row=0, column=0, padx=4)
+        clear_btn = tk.Button(btn_frame, text='Clear', command=self.clear_goals_form, bg='#75CBE6', fg='black', activebackground='#A5DCF0', activeforeground='black', relief='raised', bd=2, padx=8, pady=4)
+        clear_btn.grid(row=0, column=1, padx=4)
+        edit_btn = tk.Button(btn_frame, text='Edit', command=self.edit_selected_goals, bg='#75CBE6', fg='black', activebackground='#A5DCF0', activeforeground='black', relief='raised', bd=2, padx=8, pady=4)
+        edit_btn.grid(row=0, column=2, padx=4)
+        exit_btn = tk.Button(btn_frame, text='Exit', command=self.exit_app, bg='#75CBE6', fg='black', activebackground='#A5DCF0', activeforeground='black', relief='raised', bd=2, padx=8, pady=4)
+        exit_btn.grid(row=0, column=3, padx=4)
 
         # Treeview for goals entries
         cols = ('date', 'exercise_goal', 'overall_goal', 'steps_goal')
@@ -429,19 +456,30 @@ class ExerciseApp(tk.Tk):
         
         ensure_goals_csv()
         
-        # Check if entry for this date exists
         rows = []
         found = False
         if os.path.exists(GOALS_CSV_FILE):
             with open(GOALS_CSV_FILE, 'r', newline='', encoding='utf-8') as f:
                 reader = csv.DictReader(f)
                 for r in reader:
-                    if r.get('date') == date:
+                    row_key = (
+                        str(r.get('date', '')),
+                        str(r.get('exercise_goal', '')),
+                        str(r.get('overall_goal', '')),
+                        str(r.get('steps_goal', '')),
+                    )
+                    updated = {'date': date, 'exercise_goal': exercise_goal, 'overall_goal': overall_goal, 'steps_goal': steps_goal}
+                    if self._editing_goals_original is not None and row_key == self._editing_goals_original:
+                        found = True
+                        rows.append(updated)
+                    elif self._editing_goals_original is not None and r.get('date') == date:
+                        continue
+                    elif self._editing_goals_original is None and r.get('date') == date:
                         found = True
                         rows.append({'date': date, 'exercise_goal': exercise_goal, 'overall_goal': overall_goal, 'steps_goal': steps_goal})
                     else:
                         rows.append(r)
-        
+
         if not found:
             rows.append({'date': date, 'exercise_goal': exercise_goal, 'overall_goal': overall_goal, 'steps_goal': steps_goal})
         
@@ -475,8 +513,8 @@ class ExerciseApp(tk.Tk):
             self.goals_tree.insert('', 'end', values=row)
 
     def clear_goals_form(self):
-        # self.goals_date_var.set(datetime.today().strftime('%Y-%m-%d'))
-        self.goals_date_var = tk.StringVar(value=datetime.today().strftime('%Y-%m-%d'))
+        self._editing_goals_original = None
+        self.goals_date_var.set((datetime.today() - timedelta(days=1)).strftime('%Y-%m-%d'))
         self.exercise_goal_var.set('No')
         self.overall_goal_var.set('No')
         self.steps_goal_var.set('No')
@@ -487,6 +525,7 @@ class ExerciseApp(tk.Tk):
             return
         vals = self.goals_tree.item(sel[0])['values']
         if vals:
+            self._editing_goals_original = tuple(str(v) for v in vals)
             self.goals_date_var.set(vals[0])
             self.exercise_goal_var.set(vals[1])
             self.overall_goal_var.set(vals[2])
@@ -494,19 +533,55 @@ class ExerciseApp(tk.Tk):
 
     def create_chart_widgets(self):
         frm = self.chart_frame
-        
+
         btn_frame = ttk.Frame(frm, padding=10)
         btn_frame.pack(side='top', fill='x')
-        
-        tk.Button(btn_frame, text='Exercise Chart', command=self.show_exercise_chart, bg='#87CEEB', fg='black', font=('TkDefaultFont', 10), padx=12).pack(side='left', padx=5)
-        tk.Button(btn_frame, text='Daily Goals Chart', command=self.show_goals_chart, bg='#87CEEB', fg='black', font=('TkDefaultFont', 10), padx=12).pack(side='left', padx=5)
-        tk.Button(btn_frame, text='Refresh Chart', command=self.render_chart, bg='#87CEEB', fg='black', font=('TkDefaultFont', 10), padx=12).pack(side='left', padx=5)
-        tk.Button(btn_frame, text='Exit', command=self.exit_app, bg='#87CEEB', fg='black', font=('TkDefaultFont', 10), padx=12).pack(side='left', padx=5)
-        
+
+        self.chart_mode = 'exercise'
+        self.chart_title_var = tk.StringVar(value='Exercise Minutes Per Month')
+
+        button_style = dict(bg='#75CBE6', fg='black', activebackground='#A5DCF0', activeforeground='black',
+                            relief='raised', bd=2, padx=8, pady=4, font=('TkDefaultFont', 10, 'bold'))
+        tk.Button(btn_frame, text='Exercise Chart', command=self.show_exercise_chart, **button_style).pack(side='left', padx=5)
+        tk.Button(btn_frame, text='Daily Goals Chart', command=self.show_goals_chart, **button_style).pack(side='left', padx=5)
+        tk.Button(btn_frame, text='Refresh Chart', command=self.refresh_chart, **button_style).pack(side='left', padx=5)
+        tk.Button(btn_frame, text='Exit', command=self.exit_app, **button_style).pack(side='left', padx=5)
+
         self.canvas_frame = ttk.Frame(frm)
         self.canvas_frame.pack(side='top', fill='both', expand=True, padx=10, pady=10)
-        
+
         self.render_chart()
+
+    def refresh_chart(self):
+        self.render_chart()
+
+    def show_exercise_chart(self):
+        self.chart_mode = 'exercise'
+        self.render_chart()
+
+    def show_goals_chart(self):
+        self.chart_mode = 'goals'
+        self.render_chart()
+
+    def choose_data_directory(self):
+        selected = filedialog.askdirectory(
+            title='Choose where to save and load exercise files',
+            initialdir=get_data_dir() if os.path.exists(get_data_dir()) else BASE_DIR,
+            mustexist=True,
+        )
+        if not selected:
+            return
+        folder = set_data_dir(selected)
+        refresh_data_paths()
+        ensure_csv_with_subtype()
+        ensure_goals_csv()
+        self.load_entries()
+        self.load_goals_entry()
+        try:
+            self.render_chart()
+        except Exception:
+            pass
+        messagebox.showinfo('Data folder updated', f'Exercise data is now stored in:\n{folder}')
 
     def load_exercise_data(self):
         data = defaultdict(lambda: defaultdict(float))
@@ -587,40 +662,41 @@ class ExerciseApp(tk.Tk):
     def render_chart(self):
         for widget in self.canvas_frame.winfo_children():
             widget.destroy()
-        
-        if self.chart_type == 'goals':
+
+        if self.chart_mode == 'goals':
             self.render_goals_chart()
-        else:
-            self.render_exercise_chart()
+            return
+
+        self.render_exercise_chart()
 
     def render_exercise_chart(self):
         data = self.load_exercise_data()
-        
+
         if not data:
             label = ttk.Label(self.canvas_frame, text='No exercise data found. Add exercises to see the chart.')
             label.pack(padx=20, pady=20)
             return
-        
+
         years = sorted(data.keys())
         months = range(1, 13)
-        month_names = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 
-                       'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
-        
+        month_names = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun',
+                      'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
+
         fig = Figure(figsize=(12, 6), dpi=100)
         ax = fig.add_subplot(111)
-        
+
         x = np.arange(len(months))
         width = 0.8 / len(years) if len(years) > 1 else 0.6
-        
-        colors = ['#1f77b4', '#ff7f0e', '#2ca02c', '#d62728', '#9467bd', 
+
+        colors = ['#1f77b4', '#ff7f0e', '#2ca02c', '#d62728', '#9467bd',
                   '#8c564b', '#e377c2', '#7f7f7f', '#bcbd22', '#17becf']
-        
+
         for idx, year in enumerate(years):
             minutes_per_month = [data[year].get(month, 0) for month in months]
             offset = (idx - len(years)/2 + 0.5) * width
-            ax.bar(x + offset, minutes_per_month, width, label=str(year), 
-                   color=colors[idx % len(colors)])
-        
+            ax.bar(x + offset, minutes_per_month, width, label=str(year),
+                  color=colors[idx % len(colors)])
+
         ax.set_xlabel('Month', fontsize=12, fontweight='bold')
         ax.set_ylabel('Total Exercise Minutes', fontsize=12, fontweight='bold')
         ax.set_title('Exercise Minutes Per Month', fontsize=14, fontweight='bold')
@@ -628,9 +704,64 @@ class ExerciseApp(tk.Tk):
         ax.set_xticklabels(month_names)
         ax.legend(title='Year', fontsize=10)
         ax.grid(axis='y', alpha=0.3)
-        
+
         fig.tight_layout()
-        
+
+        canvas = FigureCanvasTkAgg(fig, master=self.canvas_frame)
+        canvas.draw()
+        canvas.get_tk_widget().pack(fill='both', expand=True)
+
+    def render_goals_chart(self):
+        if not os.path.exists(GOALS_CSV_FILE):
+            label = ttk.Label(self.canvas_frame, text='No daily goals data found. Add goals to see the chart.')
+            label.pack(padx=20, pady=20)
+            return
+
+        rows = []
+        with open(GOALS_CSV_FILE, 'r', newline='', encoding='utf-8') as f:
+            reader = csv.DictReader(f)
+            for row in reader:
+                date = row.get('date', '').strip()
+                if not date:
+                   continue
+                try:
+                   datetime.strptime(date, '%Y-%m-%d')
+                except ValueError:
+                   continue
+                rows.append(row)
+
+        if not rows:
+            label = ttk.Label(self.canvas_frame, text='No daily goals data found. Add goals to see the chart.')
+            label.pack(padx=20, pady=20)
+            return
+
+        goal_fields = ['exercise_goal', 'overall_goal', 'steps_goal']
+        date_labels = [r['date'] for r in rows]
+        values = {field: [] for field in goal_fields}
+        for row in rows:
+            for field in goal_fields:
+                values[field].append(1 if str(row.get(field, '')).strip().lower() == 'yes' else 0)
+
+        fig = Figure(figsize=(12, 6), dpi=100)
+        ax = fig.add_subplot(111)
+        x = np.arange(len(date_labels))
+        width = 0.25
+
+        ax.bar(x - width, values['exercise_goal'], width, label='Exercise Goal', color='#1f77b4')
+        ax.bar(x, values['overall_goal'], width, label='Overall Goal', color='#ff7f0e')
+        ax.bar(x + width, values['steps_goal'], width, label='Steps Goal', color='#2ca02c')
+
+        ax.set_title('Daily Goal Completion', fontsize=14, fontweight='bold')
+        ax.set_xlabel('Date', fontsize=12, fontweight='bold')
+        ax.set_ylabel('Goal Met (Yes=1 / No=0)', fontsize=12, fontweight='bold')
+        ax.set_xticks(x)
+        ax.set_xticklabels(date_labels, rotation=45, ha='right')
+        ax.legend(title='Goal Type', fontsize=10)
+        ax.set_ylim(0, 1.2)
+        ax.grid(axis='y', alpha=0.3)
+
+        fig.tight_layout()
+
         canvas = FigureCanvasTkAgg(fig, master=self.canvas_frame)
         canvas.draw()
         canvas.get_tk_widget().pack(fill='both', expand=True)
@@ -802,15 +933,35 @@ class ExerciseApp(tk.Tk):
                 return
 
         ensure_csv_with_subtype()
-        # Always add a new entry (allows multiple workouts per day)
         rows = []
         if os.path.exists(CSV_FILE):
             with open(CSV_FILE, 'r', newline='', encoding='utf-8') as f:
                 reader = csv.DictReader(f)
                 for r in reader:
-                    rows.append(r)
-         
-        rows.append({'date': date, 'type': typ, 'subtype': subtype, 'duration': duration, 'mhr': mhr, 'xhr': xhr, 'ahr': ahr})
+                    row_key = (
+                        str(r.get('date', '')),
+                        str(r.get('type', '')),
+                        str(r.get('subtype', '')),
+                        str(r.get('duration', '')),
+                        str(r.get('mhr', '')),
+                        str(r.get('xhr', '')),
+                        str(r.get('ahr', '')),
+                    )
+                    updated = {'date': date, 'type': typ, 'subtype': subtype, 'duration': duration, 'mhr': mhr, 'xhr': xhr, 'ahr': ahr}
+                    if self._editing_exercise_original is not None and row_key == self._editing_exercise_original:
+                        found = True
+                        rows.append(updated)
+                    elif self._editing_exercise_original is not None and r.get('date') == date:
+                        # If editing changed the date, remove another entry for that date
+                        continue
+                    elif self._editing_exercise_original is None and r.get('date') == date:
+                        found = True
+                        rows.append(updated)
+                    else:
+                        rows.append(r)
+
+        if not found:
+            rows.append({'date': date, 'type': typ, 'subtype': subtype, 'duration': duration, 'mhr': mhr, 'xhr': xhr, 'ahr': ahr})
         
         # Write back
         with open(CSV_FILE, 'w', newline='', encoding='utf-8') as f:
@@ -872,6 +1023,7 @@ class ExerciseApp(tk.Tk):
             pass
 
     def clear_form(self):
+        self._editing_exercise_original = None
         self.date_var.set(datetime.today().strftime('%Y-%m-%d'))
         self.type_combo.set(TYPES[0])
         # update subtype choices
@@ -894,6 +1046,7 @@ class ExerciseApp(tk.Tk):
         vals = self.tree.item(sel[0])['values']
         if vals:
             # vals order: date, type, subtype, duration, mhr, xhr, ahr
+            self._editing_exercise_original = tuple(str(v) for v in vals)
             self.date_var.set(vals[0])
             self.type_combo.set(vals[1])
             # update subtype choices to match type then set value
@@ -916,6 +1069,7 @@ class ExerciseApp(tk.Tk):
             return
         vals = self.tree.item(sel[0])['values']
         if vals:
+            self._editing_exercise_original = tuple(str(v) for v in vals)
             self.date_var.set(vals[0])
             self.type_combo.set(vals[1])
             self.subtype_combo.config(values=SUBTYPES.get(vals[1], []))
@@ -936,6 +1090,7 @@ class ExerciseApp(tk.Tk):
             return
         vals = self.goals_tree.item(sel[0])['values']
         if vals:
+            self._editing_goals_original = tuple(str(v) for v in vals)
             self.goals_date_var.set(vals[0])
             self.exercise_goal_var.set(vals[1])
             self.overall_goal_var.set(vals[2])

@@ -3,7 +3,7 @@ DONE: Yard work should collect Cardio Info
 DONE: Add 3 tier information
 DONE: Start collecting data daily/8/7
 DONE: Recreate Graph from spreadsheet
-TODO: Create graph for daily data
+DONE: Create graph for daily data
 DONE: Setup GIT
 DONE: Publish to laptop
 DONE: Double click should open for edit.
@@ -11,3 +11,11 @@ DONE: Need exit button.
 DONE: Should display in reverse order
 TODO: Make the top buttons stand out from each other
 TODO: Publish.
+DONE: Error: Edit function does not work/looks like I get 2 exercise logs when I click edit.  I should only get the one I clicked on.
+DONE: Error: Default to yesterday does not work on daily goals
+DONE: Messed up the button colors
+DONE: Messed up the chart menu
+TODO: Estimate monthly exercise total in chart
+TODO: End of the Month publishing
+    TODO: Nov
+# TODO: Add delete on daily
